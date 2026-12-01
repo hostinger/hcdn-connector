@@ -1,6 +1,6 @@
 # Build: docker build -f packaging/Dockerfile --build-arg VERSION=0.1.0 -t hcdn-connector .
 # Base images are pinned by digest; bump the tag and digest together.
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 ARG VERSION=0.0.0-dev
 ARG COMMIT=
 ARG DATE=
