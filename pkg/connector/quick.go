@@ -150,11 +150,10 @@ type QuickOptions struct {
 	// goroutine, once the tunnel is reachable (Connector.WaitReachable) and
 	// after the OnReady or OnReachable that reports it, if any: at once when
 	// an edge sent the link by then, or when one arrives within 2 s after
-	// that; else never. shortURL is "https://", a
-	// lowercase host name the edge chooses, "/" and 8 of A-Z and 0-9. An
-	// edge may send none, for example one without the feature or over its
-	// limits; the tunnel runs the same either way. Set it only when the link
-	// will be shown.
+	// that; else never. shortURL is "https://", a lowercase host name the
+	// edge chooses, "/" and 8 of A-Z and 0-9. An edge may send none, for
+	// example one without the feature or over its limits; the tunnel runs
+	// the same either way. Set it only when the link will be shown.
 	OnShortURL func(shortURL string)
 	// OnCommand handles the commands the edge relays (Options.OnCommand).
 	OnCommand CommandFunc
