@@ -144,15 +144,16 @@ type QuickOptions struct {
 	// OnReachable runs once, from the RunQuick goroutine, when the tunnel
 	// becomes reachable after an OnReady with Reachable false.
 	OnReachable func(QuickTunnel)
-	// OnShortURL asks the edge for a short link that redirects to URL (the
-	// short feature of the hello); nil asks for none. It runs at most once,
-	// from the RunQuick goroutine, right after the OnReady or OnReachable
-	// that reports the tunnel reachable when an edge sent the link by then,
-	// or when one arrives within 2 s after that; else never. shortURL is
-	// "https://", a host name the edge chooses, "/" and 8 of A-Z and 0-9.
-	// An edge may send none, for example one without the feature or over
-	// its limits; the tunnel runs the same either way. Set it only when the
-	// link will be shown.
+	// OnShortURL asks the edge for a short link that redirects to the
+	// tunnel's public URL (QuickTunnel.URL), with the short feature of the
+	// hello; nil asks for none. It runs at most once, from the RunQuick
+	// goroutine, right after the OnReady or OnReachable that reports the
+	// tunnel reachable when an edge sent the link by then, or when one
+	// arrives within 2 s after that; else never. shortURL is "https://", a
+	// lowercase host name the edge chooses, "/" and 8 of A-Z and 0-9. An
+	// edge may send none, for example one without the feature or over its
+	// limits; the tunnel runs the same either way. Set it only when the link
+	// will be shown.
 	OnShortURL func(shortURL string)
 	// OnCommand handles the commands the edge relays (Options.OnCommand).
 	OnCommand CommandFunc
@@ -198,7 +199,7 @@ const quickWhoamiTimeout = 20 * time.Second
 // up to 3 home PoPs until ctx ends or 1 min before the certificate expires.
 // It calls OnReady once the tunnel is reachable (Connector.WaitReachable),
 // or after ReadyTimeout with Reachable false and then OnReachable, and
-// OnShortURL when the edge sends a short link.
+// OnShortURL once with the first short link an edge sends by 2 s after that.
 // RunQuick writes nothing but log records to Logger.
 //
 // It returns expired true and a nil error when the tunnel reached its stop
@@ -375,8 +376,8 @@ func runAnnounced(rctx context.Context, conn *Connector, tunnel QuickTunnel, o Q
 			if o.OnShortURL != nil {
 				ch := make(chan string, 1)
 				shortCh = ch
+				sctx, scancel := context.WithTimeout(wctx, quickShortURLWait)
 				go func() {
-					sctx, scancel := context.WithTimeout(wctx, quickShortURLWait)
 					defer scancel()
 					if u, err := conn.mgr.WaitShortURL(sctx); err == nil {
 						ch <- u

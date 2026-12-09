@@ -362,9 +362,10 @@ hcdn-short-url: https://<host>/<code>   # optional
   hostname. The edge sends it only to a connector with the `short` feature,
   on a quick session for which it holds one, and may send none (a limit, or
   an edge without short links). Every session of a tunnel normally gets the
-  same link. The value is exactly `https://`, a lowercase host name, `/` and
-  a code of 8 characters `A-Z0-9`; the connector ignores any other value
-  (the `visible` still counts), more than one header, and the header on a
+  same link. The value is exactly `https://`, a lowercase host name of at
+  least two labels whose last label starts with a letter, `/` and a code of
+  8 characters `A-Z0-9`; the connector ignores any other value (the
+  `visible` still counts), more than one header, and the header on a
   connector without the feature. The first valid link of a run is the
   tunnel's link; a later one is ignored. The edge chooses the host: the
   connector checks only the form.

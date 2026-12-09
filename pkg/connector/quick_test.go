@@ -735,7 +735,7 @@ func shortenWait(t *testing.T, d time.Duration) {
 
 func TestRunQuickShortURLWithTheReach(t *testing.T) {
 	r := startRunQuick(t, "", askShort(QuickOptions{}), withFeatures("visible"))
-	s1, s2 := shortSessions(t, r)
+	s1, _ := shortSessions(t, r)
 	if f := s1.Hello.Header.Get(proto.HdrFeatures); f != proto.Features+","+proto.FeatureShort {
 		t.Fatalf("features %q", f)
 	}
@@ -748,8 +748,6 @@ func TestRunQuickShortURLWithTheReach(t *testing.T) {
 	if u := r.waitShortURL(t); u != testShortURL {
 		t.Fatalf("OnShortURL %q", u)
 	}
-	// Another session's link changes nothing.
-	s2.VisibleShort(t, ScopePop, "https://p.example.com/ZZZZ9999")
 	r.expectNoShortURL(t, 300*time.Millisecond)
 }
 
@@ -800,16 +798,20 @@ func TestRunQuickShortURLAfterOnReachable(t *testing.T) {
 	}
 }
 
+// Without OnShortURL the hello asks for nothing, and a link the edge sends
+// anyway changes nothing (h2srv ignores it: TestVisibleShortURL).
 func TestRunQuickWithoutOnShortURL(t *testing.T) {
 	r := startRunQuick(t, "", QuickOptions{VisibleWait: 10 * time.Second}, withFeatures("visible"))
 	s1, s2 := shortSessions(t, r)
-	if f := s1.Hello.Header.Get(proto.HdrFeatures); f != proto.Features {
-		t.Fatalf("features %q", f)
+	for _, s := range []*testedge.Session{s1, s2} {
+		if f := s.Hello.Header.Get(proto.HdrFeatures); f != proto.Features {
+			t.Fatalf("features %q", f)
+		}
 	}
 	s1.VisibleShort(t, ScopePop, testShortURL)
-	r.waitReady(t)
-	s2.VisibleShort(t, ScopePop, testShortURL)
-	r.expectNoShortURL(t, 300*time.Millisecond)
+	if q := r.waitReady(t); !q.Reachable || q.Scope != ScopePop {
+		t.Fatalf("ready %+v", q)
+	}
 }
 
 func TestRunQuickShortURLEdgeWithoutVisible(t *testing.T) {

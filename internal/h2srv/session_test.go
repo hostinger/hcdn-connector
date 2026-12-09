@@ -1179,7 +1179,7 @@ func TestNonOriginFormRefusedByServeHTTP(t *testing.T) {
 func TestValidShortURL(t *testing.T) {
 	for u, want := range map[string]bool{
 		"https://p.example.com/ABCD1234":      true,
-		"https://short/0123456Z":              true,
+		"https://short/0123456Z":              false, // one label
 		"https://p.example.com/abcd1234":      false, // lower-case code
 		"https://p.example.com/ABCD123":       false, // 7 characters
 		"https://p.example.com/ABCD12345":     false,
@@ -1191,6 +1191,12 @@ func TestValidShortURL(t *testing.T) {
 		"https://P.example.com/ABCD1234":      false,
 		"https://p.example.com:443/ABCD1234":  false,
 		"https://user@p.example.com/ABCD1234": false,
+		"https://127.0.0.1/ABCD1234":          false,
+		"https://1.2.3.4.5/ABCD1234":          false,
+		"https://127.1/ABCD1234":              false,
+		"https://2130706433/ABCD1234":         false,
+		"https://0177.0.0.1/ABCD1234":         false,
+		"https://p.example.c0/ABCD1234":       true,
 		"https:///ABCD1234":                   false,
 		"https://p.example.com":               false,
 		"//p.example.com/ABCD1234":            false,

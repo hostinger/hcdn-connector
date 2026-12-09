@@ -99,8 +99,8 @@ type Caller struct {
 	// or the session closes.
 	OnCommand func(context.Context, Command) error
 	// Short adds short to hcdn-features and reads hcdn-short-url on the
-	// visible request. false: the edge claims no short link, and a header
-	// it sends anyway is ignored.
+	// visible request. false: short is not sent, so the edge sends no short
+	// link, and a header it sends anyway is ignored.
 	Short bool
 }
 
@@ -484,8 +484,11 @@ func (s *Session) serveVisible(w http.ResponseWriter, r *http.Request) {
 }
 
 // validShortURL reports whether u is a short link as the edge sends it in
-// hcdn-short-url: "https://", a host name, "/" and proto.ShortCodeLen of
-// A-Z and 0-9, nothing else.
+// hcdn-short-url: "https://", a lowercase host name (config.IsHostname) of at
+// least two labels whose last label starts with a letter, as every top-level
+// domain does, "/" and proto.ShortCodeLen of A-Z and 0-9, nothing else. The
+// last-label rule keeps out every form a browser reads as an IPv4 address,
+// such as 127.1 or 2130706433.
 func validShortURL(u string) bool {
 	rest, ok := strings.CutPrefix(u, "https://")
 	if !ok {
@@ -493,6 +496,9 @@ func validShortURL(u string) bool {
 	}
 	host, code, ok := strings.Cut(rest, "/")
 	if !ok || !config.IsHostname(host) || len(code) != proto.ShortCodeLen {
+		return false
+	}
+	if i := strings.LastIndexByte(host, '.'); i < 0 || host[i+1] < 'a' || host[i+1] > 'z' {
 		return false
 	}
 	for _, c := range []byte(code) {
