@@ -20,6 +20,7 @@ import (
 	"github.com/hostinger/hcdn-connector/internal/ingress"
 	"github.com/hostinger/hcdn-connector/internal/proto"
 	"github.com/hostinger/hcdn-connector/internal/termsafe"
+	"github.com/hostinger/hcdn-connector/pkg/config"
 )
 
 // Hello is what the edge announced on the first stream.
@@ -53,6 +54,10 @@ type Visible struct {
 	Scope    string
 	EdgeNode string // from the hello of this session
 	At       time.Time
+	// ShortURL is the session's short link from hcdn-short-url, checked by
+	// validShortURL; "" when the edge sent none, sent an invalid one, or
+	// Caller.Short is off.
+	ShortURL string
 }
 
 // Command is a command control request (docs/protocol.md section 11).
@@ -93,6 +98,10 @@ type Caller struct {
 	// request's: it ends when OnCommand returns, the edge drops the request,
 	// or the session closes.
 	OnCommand func(context.Context, Command) error
+	// Short adds short to hcdn-features and reads hcdn-short-url on the
+	// visible request. false: the edge claims no short link, and a header
+	// it sends anyway is ignored.
+	Short bool
 }
 
 // Goaway is a decoded goaway control request.
@@ -380,6 +389,9 @@ func (s *Session) serveHello(w http.ResponseWriter, r *http.Request) {
 	if s.opts.OnCommand != nil {
 		features += "," + proto.FeatureCommand
 	}
+	if s.opts.Short {
+		features += "," + proto.FeatureShort
+	}
 	out.Set(proto.HdrFeatures, features)
 	if pops := s.opts.ConnectedPops(); len(pops) > 0 {
 		out.Set(proto.HdrConnectedPops, strings.Join(pops, ","))
@@ -457,9 +469,38 @@ func (s *Session) serveVisible(w http.ResponseWriter, r *http.Request) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
-	if first && s.opts.OnVisible != nil {
-		s.opts.OnVisible(Visible{Scope: scope, EdgeNode: h.EdgeNode, At: time.Now()})
+	if !first || s.opts.OnVisible == nil {
+		return
 	}
+	v := Visible{Scope: scope, EdgeNode: h.EdgeNode, At: time.Now()}
+	if short := r.Header.Values(proto.HdrShortURL); s.opts.Short && len(short) > 0 {
+		if len(short) == 1 && validShortURL(short[0]) {
+			v.ShortURL = short[0]
+		} else {
+			s.opts.Log.Warn("visible with an invalid hcdn-short-url; dropped")
+		}
+	}
+	s.opts.OnVisible(v)
+}
+
+// validShortURL reports whether u is a short link as the edge sends it in
+// hcdn-short-url: "https://", a host name, "/" and proto.ShortCodeLen of
+// A-Z and 0-9, nothing else.
+func validShortURL(u string) bool {
+	rest, ok := strings.CutPrefix(u, "https://")
+	if !ok {
+		return false
+	}
+	host, code, ok := strings.Cut(rest, "/")
+	if !ok || !config.IsHostname(host) || len(code) != proto.ShortCodeLen {
+		return false
+	}
+	for _, c := range []byte(code) {
+		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // serveCommand hands the body of a command to OnCommand and answers with its

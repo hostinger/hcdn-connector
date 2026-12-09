@@ -65,6 +65,7 @@ type quickRun struct {
 	edge   *testedge.Edge
 	ready  chan QuickTunnel
 	reach  chan QuickTunnel
+	short  chan string
 	pause  chan QuickPause
 	done   chan quickResult
 	cancel context.CancelFunc
@@ -90,7 +91,7 @@ func startRunQuick(t *testing.T, mode string, o QuickOptions, setup ...func(*tes
 	t.Helper()
 	ca := testpki.NewCA(t)
 	r := &quickRun{edge: testedge.New(t, ca, "bnk", false), ready: make(chan QuickTunnel, 1),
-		reach: make(chan QuickTunnel, 1), pause: make(chan QuickPause, 8), done: make(chan quickResult, 1)}
+		reach: make(chan QuickTunnel, 1), short: make(chan string, 2), pause: make(chan QuickPause, 8), done: make(chan quickResult, 1)}
 	r.edge.SetQuickZone(quickZone)
 	r.edge.OwnerMode, r.edge.OwnerIssuer = mode, "wh-api-test"
 	for _, f := range setup {
@@ -99,6 +100,9 @@ func startRunQuick(t *testing.T, mode string, o QuickOptions, setup ...func(*tes
 	o = quickOpts(t, ca, r.edge.Port(), o)
 	o.OnReady = func(q QuickTunnel) { r.ready <- q }
 	o.OnReachable = func(q QuickTunnel) { r.reach <- q }
+	if o.OnShortURL != nil {
+		o.OnShortURL = func(u string) { r.short <- u }
+	}
 	o.OnPause = func(p QuickPause) { r.pause <- p }
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
@@ -680,4 +684,139 @@ func TestRunQuickAppMetaInvalid(t *testing.T) {
 			t.Errorf("AppMeta %q: %v", m, err)
 		}
 	}
+}
+
+func (r *quickRun) expectNoShortURL(t *testing.T, d time.Duration) {
+	t.Helper()
+	select {
+	case u := <-r.short:
+		t.Fatalf("OnShortURL %q", u)
+	case <-time.After(d):
+	}
+}
+
+func (r *quickRun) waitShortURL(t *testing.T) string {
+	t.Helper()
+	select {
+	case u := <-r.short:
+		return u
+	case <-time.After(5 * time.Second):
+		t.Fatal("no OnShortURL")
+		return ""
+	}
+}
+
+// shortSessions waits for both sessions of the PoP.
+func shortSessions(t *testing.T, r *quickRun) (*testedge.Session, *testedge.Session) {
+	t.Helper()
+	s1, s2 := r.edge.WaitSession(t), r.edge.WaitSession(t)
+	if s1.HelloErr != nil || s2.HelloErr != nil {
+		t.Fatal(s1.HelloErr, s2.HelloErr)
+	}
+	return s1, s2
+}
+
+const testShortURL = "https://p.example.com/ABCD1234"
+
+// askShort sets OnShortURL; startRunQuick replaces it with its recorder.
+func askShort(o QuickOptions) QuickOptions {
+	o.OnShortURL = func(string) {}
+	if o.VisibleWait == 0 {
+		o.VisibleWait = 10 * time.Second
+	}
+	return o
+}
+
+func shortenWait(t *testing.T, d time.Duration) {
+	old := quickShortURLWait
+	quickShortURLWait = d
+	t.Cleanup(func() { quickShortURLWait = old })
+}
+
+func TestRunQuickShortURLWithTheReach(t *testing.T) {
+	r := startRunQuick(t, "", askShort(QuickOptions{}), withFeatures("visible"))
+	s1, s2 := shortSessions(t, r)
+	if f := s1.Hello.Header.Get(proto.HdrFeatures); f != proto.Features+","+proto.FeatureShort {
+		t.Fatalf("features %q", f)
+	}
+	if code := s1.VisibleShort(t, ScopePop, testShortURL); code != http.StatusNoContent {
+		t.Fatalf("visible %d", code)
+	}
+	if q := r.waitReady(t); !q.Reachable || q.Scope != ScopePop {
+		t.Fatalf("ready %+v", q)
+	}
+	if u := r.waitShortURL(t); u != testShortURL {
+		t.Fatalf("OnShortURL %q", u)
+	}
+	// Another session's link changes nothing.
+	s2.VisibleShort(t, ScopePop, "https://p.example.com/ZZZZ9999")
+	r.expectNoShortURL(t, 300*time.Millisecond)
+}
+
+func TestRunQuickShortURLLater(t *testing.T) {
+	shortenWait(t, 5*time.Second)
+	r := startRunQuick(t, "", askShort(QuickOptions{}), withFeatures("visible"))
+	s1, s2 := shortSessions(t, r)
+	s1.Visible(t, ScopeNode)
+	if q := r.waitReady(t); !q.Reachable || q.Scope != ScopeNode {
+		t.Fatalf("ready %+v", q)
+	}
+	r.expectNoShortURL(t, 100*time.Millisecond)
+	s2.VisibleShort(t, ScopePop, testShortURL)
+	if u := r.waitShortURL(t); u != testShortURL {
+		t.Fatalf("OnShortURL %q", u)
+	}
+	r.expectNoShortURL(t, 200*time.Millisecond)
+}
+
+func TestRunQuickShortURLTooLate(t *testing.T) {
+	shortenWait(t, 200*time.Millisecond)
+	r := startRunQuick(t, "", askShort(QuickOptions{}), withFeatures("visible"))
+	s1, s2 := shortSessions(t, r)
+	s1.Visible(t, ScopePop)
+	r.waitReady(t)
+	time.Sleep(400 * time.Millisecond)
+	s2.VisibleShort(t, ScopePop, testShortURL)
+	r.expectNoShortURL(t, 300*time.Millisecond)
+}
+
+func TestRunQuickShortURLAfterOnReachable(t *testing.T) {
+	r := startRunQuick(t, "", askShort(QuickOptions{ReadyTimeout: -1}), withFeatures("visible"))
+	if q := r.waitReady(t); q.Reachable {
+		t.Fatalf("early ready %+v", q)
+	}
+	s1, _ := shortSessions(t, r)
+	s1.VisibleShort(t, ScopePop, testShortURL)
+	select {
+	case q := <-r.reach:
+		if !q.Reachable {
+			t.Fatalf("reachable %+v", q)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no OnReachable")
+	}
+	if u := r.waitShortURL(t); u != testShortURL {
+		t.Fatalf("OnShortURL %q", u)
+	}
+}
+
+func TestRunQuickWithoutOnShortURL(t *testing.T) {
+	r := startRunQuick(t, "", QuickOptions{VisibleWait: 10 * time.Second}, withFeatures("visible"))
+	s1, s2 := shortSessions(t, r)
+	if f := s1.Hello.Header.Get(proto.HdrFeatures); f != proto.Features {
+		t.Fatalf("features %q", f)
+	}
+	s1.VisibleShort(t, ScopePop, testShortURL)
+	r.waitReady(t)
+	s2.VisibleShort(t, ScopePop, testShortURL)
+	r.expectNoShortURL(t, 300*time.Millisecond)
+}
+
+func TestRunQuickShortURLEdgeWithoutVisible(t *testing.T) {
+	shortenWait(t, 300*time.Millisecond)
+	r := startRunQuick(t, "", askShort(QuickOptions{}))
+	if q := r.waitReady(t); !q.Reachable || q.Scope != ScopeSession {
+		t.Fatalf("ready %+v", q)
+	}
+	r.expectNoShortURL(t, 600*time.Millisecond)
 }
