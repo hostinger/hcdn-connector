@@ -147,9 +147,10 @@ type QuickOptions struct {
 	// OnShortURL asks the edge for a short link that redirects to the
 	// tunnel's public URL (QuickTunnel.URL), with the short feature of the
 	// hello; nil asks for none. It runs at most once, from the RunQuick
-	// goroutine, right after the OnReady or OnReachable that reports the
-	// tunnel reachable when an edge sent the link by then, or when one
-	// arrives within 2 s after that; else never. shortURL is "https://", a
+	// goroutine, once the tunnel is reachable (Connector.WaitReachable) and
+	// after the OnReady or OnReachable that reports it, if any: at once when
+	// an edge sent the link by then, or when one arrives within 2 s after
+	// that; else never. shortURL is "https://", a
 	// lowercase host name the edge chooses, "/" and 8 of A-Z and 0-9. An
 	// edge may send none, for example one without the feature or over its
 	// limits; the tunnel runs the same either way. Set it only when the link
@@ -199,7 +200,8 @@ const quickWhoamiTimeout = 20 * time.Second
 // up to 3 home PoPs until ctx ends or 1 min before the certificate expires.
 // It calls OnReady once the tunnel is reachable (Connector.WaitReachable),
 // or after ReadyTimeout with Reachable false and then OnReachable, and
-// OnShortURL once with the first short link an edge sends by 2 s after that.
+// OnShortURL at most once, with the first short link an edge sends by 2 s
+// after the tunnel became reachable.
 // RunQuick writes nothing but log records to Logger.
 //
 // It returns expired true and a nil error when the tunnel reached its stop
