@@ -799,12 +799,10 @@ func waitFor(t *testing.T, cond func() bool) {
 	t.Fatal("condition not met")
 }
 
-func visibleReq(t *testing.T, cc *http2.ClientConn, method string, hdr map[string]string) int {
+func visibleReq(t *testing.T, cc *http2.ClientConn, method string, hdr http.Header) int {
 	t.Helper()
 	req, _ := http.NewRequest(method, "https://edge"+proto.PathVisible, nil)
-	for k, v := range hdr {
-		req.Header.Set(k, v)
-	}
+	req.Header = hdr
 	res, err := cc.RoundTrip(req)
 	if err != nil {
 		t.Fatal(err)
@@ -843,21 +841,21 @@ func TestVisibleControlRoute(t *testing.T) {
 	defer func() { s.Close(); <-done }()
 
 	// Before hello the session has nothing to confirm.
-	if code := visibleReq(t, cc, http.MethodPost, map[string]string{proto.HdrVisibleScope: "pop"}); code != 400 {
+	if code := visibleReq(t, cc, http.MethodPost, http.Header{proto.HdrVisibleScope: {"pop"}}); code != 400 {
 		t.Fatalf("visible before hello: %d", code)
 	}
 	hello(t, cc, map[string]string{proto.HdrEdgeFeatures: "visible"})
 
 	// A visitor request relayed to the visible path: 404, never proxied, no signal.
-	if code := visibleReq(t, cc, http.MethodPost, map[string]string{
-		proto.HdrRequestID: "rid", proto.HdrVhost: "shop.example.com", proto.HdrVisibleScope: "pop"}); code != 404 {
+	if code := visibleReq(t, cc, http.MethodPost, http.Header{
+		proto.HdrRequestID: {"rid"}, proto.HdrVhost: {"shop.example.com"}, proto.HdrVisibleScope: {"pop"}}); code != 404 {
 		t.Fatalf("visitor request on visible path: %d", code)
 	}
-	if code := visibleReq(t, cc, http.MethodGet, map[string]string{proto.HdrVisibleScope: "pop"}); code != 405 {
+	if code := visibleReq(t, cc, http.MethodGet, http.Header{proto.HdrVisibleScope: {"pop"}}); code != 405 {
 		t.Fatalf("GET: %d", code)
 	}
 	for _, scope := range []string{"", "session", "pops", "pop,node"} {
-		if code := visibleReq(t, cc, http.MethodPost, map[string]string{proto.HdrVisibleScope: scope}); code != 400 {
+		if code := visibleReq(t, cc, http.MethodPost, http.Header{proto.HdrVisibleScope: {scope}}); code != 400 {
 			t.Fatalf("scope %q: %d", scope, code)
 		}
 	}
@@ -868,11 +866,11 @@ func TestVisibleControlRoute(t *testing.T) {
 		t.Fatalf("visible events %d, proxied %d", n, proxied.Load())
 	}
 
-	if code := visibleReq(t, cc, http.MethodPost, map[string]string{proto.HdrVisibleScope: " POP "}); code != 204 {
+	if code := visibleReq(t, cc, http.MethodPost, http.Header{proto.HdrVisibleScope: {" POP "}}); code != 204 {
 		t.Fatalf("visible pop: %d", code)
 	}
 	// A second signal gets 204 too, but OnVisible runs once per session.
-	if code := visibleReq(t, cc, http.MethodPost, map[string]string{proto.HdrVisibleScope: "node"}); code != 204 {
+	if code := visibleReq(t, cc, http.MethodPost, http.Header{proto.HdrVisibleScope: {"node"}}); code != 204 {
 		t.Fatalf("second visible: %d", code)
 	}
 	ev.mu.Lock()
@@ -1176,4 +1174,96 @@ func TestNonOriginFormRefusedByServeHTTP(t *testing.T) {
 	if want := []string{"rejected", "rejected"}; !slices.Equal(results, want) {
 		t.Fatalf("reported %q, want %q", results, want)
 	}
+}
+
+func TestValidShortURL(t *testing.T) {
+	for u, want := range map[string]bool{
+		"https://p.example.com/ABCD1234":      true,
+		"https://short/0123456Z":              false, // one label
+		"https://p.example.com/abcd1234":      false, // lower-case code
+		"https://p.example.com/ABCD123":       false, // 7 characters
+		"https://p.example.com/ABCD12345":     false,
+		"https://p.example.com/ABCD-234":      false,
+		"https://p.example.com/ABCD1234/":     false,
+		"https://p.example.com/ABCD1234?x":    false,
+		"http://p.example.com/ABCD1234":       false,
+		"HTTPS://P.EXAMPLE.COM/ABCD1234":      false, // as the edge never sends it
+		"https://P.example.com/ABCD1234":      false,
+		"https://p.example.com:443/ABCD1234":  false,
+		"https://user@p.example.com/ABCD1234": false,
+		"https://127.0.0.1/ABCD1234":          false,
+		"https://1.2.3.4.5/ABCD1234":          false,
+		"https://127.1/ABCD1234":              false,
+		"https://2130706433/ABCD1234":         false,
+		"https://0177.0.0.1/ABCD1234":         false,
+		"https://p.example.c0/ABCD1234":       true,
+		"https:///ABCD1234":                   false,
+		"https://p.example.com":               false,
+		"//p.example.com/ABCD1234":            false,
+		"":                                    false,
+		"https://p.example.com/ABCD1234\n":    false,
+	} {
+		if got := validShortURL(u); got != want {
+			t.Errorf("validShortURL(%q) = %v, want %v", u, got, want)
+		}
+	}
+}
+
+func TestVisibleShortURL(t *testing.T) {
+	const short = "https://p.example.com/ABCD1234"
+	send := func(t *testing.T, on bool, values ...string) (Visible, http.Header) {
+		t.Helper()
+		ev := &events{}
+		s, cc, done := startOpts(t, table(t, "http://127.0.0.1:1"), ev, 0, func(o *Options) { o.Short = on })
+		defer func() { s.Close(); <-done }()
+		res := hello(t, cc, map[string]string{proto.HdrEdgeFeatures: "visible"})
+		hdr := http.Header{proto.HdrVisibleScope: {"pop"}}
+		if len(values) > 0 {
+			hdr[proto.HdrShortURL] = values
+		}
+		if code := visibleReq(t, cc, http.MethodPost, hdr); code != 204 {
+			t.Fatalf("visible %d", code)
+		}
+		// OnVisible runs after the 204 is out.
+		waitFor(t, func() bool { ev.mu.Lock(); defer ev.mu.Unlock(); return len(ev.visible) > 0 })
+		ev.mu.Lock()
+		defer ev.mu.Unlock()
+		if len(ev.visible) != 1 {
+			t.Fatalf("visible events %+v", ev.visible)
+		}
+		return ev.visible[0], res.Header
+	}
+	t.Run("asked", func(t *testing.T) {
+		v, hdr := send(t, true, short)
+		if v.ShortURL != short || v.Scope != proto.VisibleScopePop {
+			t.Fatalf("visible %+v", v)
+		}
+		if f := hdr.Get(proto.HdrFeatures); f != proto.Features+","+proto.FeatureShort {
+			t.Fatalf("features %q", f)
+		}
+	})
+	t.Run("not asked", func(t *testing.T) {
+		v, hdr := send(t, false, short)
+		if v.ShortURL != "" {
+			t.Fatalf("short link without the feature: %+v", v)
+		}
+		if f := hdr.Get(proto.HdrFeatures); f != proto.Features {
+			t.Fatalf("features %q", f)
+		}
+	})
+	t.Run("invalid dropped, signal kept", func(t *testing.T) {
+		if v, _ := send(t, true, "javascript:alert(1)//ABCD1234"); v.ShortURL != "" || v.Scope != proto.VisibleScopePop {
+			t.Fatalf("visible %+v", v)
+		}
+	})
+	t.Run("two values dropped", func(t *testing.T) {
+		if v, _ := send(t, true, short, "https://p.example.com/ZZZZ9999"); v.ShortURL != "" {
+			t.Fatalf("visible %+v", v)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		if v, _ := send(t, true); v.ShortURL != "" {
+			t.Fatalf("visible %+v", v)
+		}
+	})
 }

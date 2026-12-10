@@ -559,8 +559,18 @@ func (s *Session) Goaway(t testing.TB, reason string, retryAfter int) {
 // Visible sends the visible control request with scope and returns the status.
 func (s *Session) Visible(t testing.TB, scope string) int {
 	t.Helper()
+	return s.VisibleShort(t, scope, "")
+}
+
+// VisibleShort sends the visible control request with scope and, unless
+// shortURL is "", hcdn-short-url; it returns the status.
+func (s *Session) VisibleShort(t testing.TB, scope, shortURL string) int {
+	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, "https://connector"+proto.PathVisible, nil)
 	req.Header.Set(proto.HdrVisibleScope, scope)
+	if shortURL != "" {
+		req.Header.Set(proto.HdrShortURL, shortURL)
+	}
 	res, err := s.CC.RoundTrip(req)
 	if err != nil {
 		t.Fatal(err)

@@ -107,7 +107,7 @@ The connector answers:
 200
 hcdn-connector-version: <version>
 hcdn-connector-id: <random per process>
-hcdn-features: ws,owner,visible[,command]
+hcdn-features: ws,owner,visible[,command][,short]
 hcdn-connected-pops: fra,phx  # informational
 hcdn-transport: 7844 | 443-fallback
 hcdn-owner-ticket: <ticket>   # or, without a ticket:
@@ -120,8 +120,10 @@ hcdn-app-meta: <text>         # optional
   `owner_required`. `visible` means the connector reads the edge's
   `visible` request (section 10). `command` means the connector answers
   the `command` request (section 11); only a connector whose caller handles
-  commands sends it. Connectors before it send `ws` only, `ws,owner` or
-  `ws,owner,visible`.
+  commands sends it. `short` asks the edge for a short link to a quick
+  tunnel, sent on the `visible` request (section 10); only a connector
+  whose caller will show the link sends it. Connectors before it send `ws`
+  only, `ws,owner`, `ws,owner,visible` or `ws,owner,visible,command`.
 - `hcdn-edge-features` is a comma-separated list; the connector trims and
   lower-cases each item and ignores unknown ones. `visible` means the edge
   sends the `visible` request (section 10) on this session.
@@ -342,6 +344,7 @@ when visitors can reach the tunnel through it:
 ```
 POST /_hcdn/v1/visible
 hcdn-visible-scope: pop | node
+hcdn-short-url: https://<host>/<code>   # optional
 ```
 
 - `pop`: every node of the edge's PoP routes the tunnel. `node`: only the
@@ -355,6 +358,17 @@ hcdn-visible-scope: pop | node
   any session; a ready session on an edge without the feature; a ready
   session on an edge with the feature and no `visible` within its wait
   (3 s by default).
+- `hcdn-short-url` is a short link that redirects to the quick tunnel's
+  hostname. The edge sends it only to a connector with the `short` feature,
+  on a quick session for which it holds one, and may send none (a limit, or
+  an edge without short links). Every session of a tunnel normally gets the
+  same link. The value is exactly `https://`, a lowercase host name of at
+  least two labels whose last label starts with a letter, `/` and a code of
+  8 characters `A-Z0-9`; the connector ignores any other value (the
+  `visible` still counts), more than one header, and the header on a
+  connector without the feature. The first valid link of a run is the
+  tunnel's link; a later one is ignored. The edge chooses the host: the
+  connector checks only the form.
 
 ## 11. Command
 
