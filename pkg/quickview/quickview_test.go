@@ -261,8 +261,9 @@ func TestRoom(t *testing.T) {
 	}
 }
 
-// TestRoomHolds checks that a block of Room's rows, asked before Ready or
-// after it, leaves the whole view on the screen whatever happens next.
+// TestRoomHolds checks that a block of the rows Room gives after Ready stays
+// on the screen with the whole view whatever the view does next, and that
+// Room before Ready is never less.
 func TestRoomHolds(t *testing.T) {
 	const height = 60
 	long := "https://" + strings.Repeat("a", 300) + ".example.com"
@@ -271,34 +272,36 @@ func TestRoomHolds(t *testing.T) {
 			for _, account := range []string{"", "Linked to your Hostinger account"} {
 				for _, reachable := range []bool{false, true} {
 					for _, pausedFirst := range []bool{false, true} {
-						v, _ := testView(pausedFirst)
-						v.size = func() (int, int) { return cols, height }
-						if pausedFirst {
-							v.Paused("Retrying at 12:05.", testNow.Add(time.Minute))
-						}
-						_, before := v.Room()
-						tun := tunnel(reachable)
-						tun.URL = url
-						v.Ready(tun, account)
-						_, after := v.Room()
-						name := fmt.Sprintf("%dx%d url=%d account=%t reachable=%t paused=%t",
-							cols, height, len(url), account != "", reachable, pausedFirst)
-						if after > before {
-							t.Errorf("%s: Room after Ready = %d rows, more than the %d before", name, after, before)
-						}
-						check := func(when string) {
-							// The cursor waits on a line below the view.
-							if n := after + len(v.lines(testNow)) + 1; n > height {
-								t.Errorf("%s, %s: a block of %d rows, the view and the cursor's line take %d rows", name, when, after, n)
+						for _, detected := range []bool{false, true} {
+							v, _ := testView(detected)
+							v.size = func() (int, int) { return cols, height }
+							if pausedFirst {
+								v.Paused("Retrying at 12:05.", testNow.Add(time.Minute))
 							}
+							_, before := v.Room()
+							tun := tunnel(reachable)
+							tun.URL = url
+							v.Ready(tun, account)
+							_, after := v.Room()
+							name := fmt.Sprintf("%dx%d url=%d account=%t reachable=%t paused=%t detected=%t",
+								cols, height, len(url), account != "", reachable, pausedFirst, detected)
+							if after > before {
+								t.Errorf("%s: Room after Ready = %d rows, more than the %d before", name, after, before)
+							}
+							check := func(when string) {
+								// The cursor waits on a line below the view.
+								if n := after + len(v.lines(testNow)) + 1; n > height {
+									t.Errorf("%s, %s: a block of %d rows, the view and the cursor's line take %d rows", name, when, after, n)
+								}
+							}
+							check("at Ready")
+							v.Reachable()
+							check("reachable")
+							v.Paused("Retrying at 12:05.", testNow.Add(time.Minute))
+							check("paused")
+							v.size = func() (int, int) { return 400, height }
+							check("widened")
 						}
-						check("at Ready")
-						v.Reachable()
-						check("reachable")
-						v.Paused("Retrying at 12:05.", testNow.Add(time.Minute))
-						check("paused")
-						v.size = func() (int, int) { return 400, height }
-						check("widened")
 					}
 				}
 			}

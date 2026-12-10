@@ -230,8 +230,9 @@ func (v *View) LogWriter(w io.Writer) io.Writer {
 
 // Room is the space above the view for a block printed through LogWriter,
 // such as a QR code: the terminal's width, and the rows it can take while
-// it and the whole view below it stay on the screen for the rest of the
-// run, unless the terminal gets shorter. Before Ready, which grows the view,
+// it and the whole view below it stay on the screen. That holds until more
+// is printed through LogWriter, or the terminal gets shorter or narrower
+// than the block. Before Ready, which grows the view,
 // rows is the most it can be once the link shows, so a caller can skip
 // asking for a block that can never fit.
 func (v *View) Room() (cols, rows int) {
