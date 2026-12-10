@@ -2,6 +2,7 @@ package quickview
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"regexp"
 	"strconv"
@@ -242,20 +243,64 @@ func TestShortURLBox(t *testing.T) {
 
 func TestRoom(t *testing.T) {
 	v, _ := testView(false) // 120x40
-	if cols, rows := v.Room(); cols != 120 || rows != 0 {
-		t.Errorf("Room before Ready = %d, %d; want 120, 0", cols, rows)
+	cols, before := v.Room()
+	if cols != 120 {
+		t.Errorf("Room before Ready = %d columns, want 120", cols)
 	}
-	v.Ready(tunnel(true), "Linked to your Hostinger account")
-	_, rows := v.Room()
-	if rows <= 0 {
-		t.Fatalf("Room after Ready = %d rows, want some", rows)
+	v.Ready(tunnel(true), "")
+	if _, rows := v.Room(); rows != before {
+		t.Errorf("Room for the smallest view = %d rows, want the %d promised before Ready", rows, before)
 	}
 	v.Paused("Too many quick tunnels from your network. Retrying at 12:05.", testNow.Add(5*time.Minute))
-	if view := strings.Count(screen(v), "\n"); rows+view != 40 {
-		t.Errorf("a block of %d rows and the paused view take %d rows, want the 40 of the screen", rows, rows+view)
+	if _, rows := v.Room(); rows+len(v.lines(testNow)) != 40 {
+		t.Errorf("a block of %d rows and the paused view don't fill the 40 rows of the screen", rows)
 	}
 	v.size = func() (int, int) { return 80, 10 }
 	if _, rows := v.Room(); rows != 0 {
 		t.Errorf("Room on a screen shorter than the view = %d rows, want 0", rows)
+	}
+}
+
+// TestRoomHolds checks that a block of Room's rows, asked before Ready or
+// after it, leaves the whole view on the screen whatever happens next.
+func TestRoomHolds(t *testing.T) {
+	const height = 60
+	long := "https://" + strings.Repeat("a", 300) + ".example.com"
+	for _, cols := range []int{30, 50, 80, 120} {
+		for _, url := range []string{testURL, long} {
+			for _, account := range []string{"", "Linked to your Hostinger account"} {
+				for _, reachable := range []bool{false, true} {
+					for _, pausedFirst := range []bool{false, true} {
+						v, _ := testView(pausedFirst)
+						v.size = func() (int, int) { return cols, height }
+						if pausedFirst {
+							v.Paused("Retrying at 12:05.", testNow.Add(time.Minute))
+						}
+						_, before := v.Room()
+						tun := tunnel(reachable)
+						tun.URL = url
+						v.Ready(tun, account)
+						_, after := v.Room()
+						name := fmt.Sprintf("%dx%d url=%d account=%t reachable=%t paused=%t",
+							cols, height, len(url), account != "", reachable, pausedFirst)
+						if after > before {
+							t.Errorf("%s: Room after Ready = %d rows, more than the %d before", name, after, before)
+						}
+						check := func(when string) {
+							if n := after + len(v.lines(testNow)); n > height {
+								t.Errorf("%s, %s: a block of %d rows and the view take %d rows", name, when, after, n)
+							}
+						}
+						check("at Ready")
+						v.Reachable()
+						check("reachable")
+						v.Paused("Retrying at 12:05.", testNow.Add(time.Minute))
+						check("paused")
+						v.size = func() (int, int) { return 400, height }
+						check("widened")
+					}
+				}
+			}
+		}
 	}
 }

@@ -231,16 +231,24 @@ func (v *View) LogWriter(w io.Writer) io.Writer {
 // Room is the space above the view for a block printed through LogWriter,
 // such as a QR code: the terminal's width, and the rows it can take while
 // the whole view stays on the screen below it for the rest of the run,
-// unless the terminal shrinks. rows is 0 until Ready shows the link, since
-// the view grows then.
+// unless the terminal gets shorter. Before Ready, which grows the view,
+// rows is the most it can be once the link shows, so a caller can skip
+// asking for a block that can never fit.
 func (v *View) Room() (cols, rows int) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	cols, rows = v.size()
+	now := v.now()
+	view := v
 	if v.tunnel == nil {
-		return cols, 0
+		// The smallest view Ready can draw: no account line.
+		view = &View{size: v.size, now: v.now, loc: v.loc,
+			steps: v.steps, tunnel: &connector.QuickTunnel{}, reachable: true}
 	}
-	return cols, max(0, rows-len(v.lines(v.now()))-growth)
+	// Count the box and the status at their tallest: a wider terminal
+	// brings the full box back, and a pause adds a status row.
+	n := len(view.lines(now)) + boxRows - len(view.box()) + statusRows - len(view.status(now, 0))
+	return cols, max(0, rows-n)
 }
 
 type writerFunc func([]byte) (int, error)
@@ -325,6 +333,9 @@ const (
 	titleEnded = " Link closed "
 )
 
+// boxRows is the rows box takes when the link fits in the frame.
+const boxRows = 5
+
 // box is the link in a frame, crossed out once the tunnel ends.
 func (v *View) box() []line {
 	url := termsafe.String(v.tunnel.URL)
@@ -384,9 +395,8 @@ func pulse(t time.Duration) float64 {
 	return (1 - math.Cos(2*math.Pi*float64(t%period)/float64(period))) / 2
 }
 
-// growth is how many rows the view can still gain once Ready shows the link:
-// a pause turns the one-row Live status into two rows. Room keeps it free.
-const growth = 1
+// statusRows is the most rows status takes.
+const statusRows = 2
 
 func (v *View) status(now time.Time, t time.Duration) []line {
 	gray := v.pal.fg(colGray)
