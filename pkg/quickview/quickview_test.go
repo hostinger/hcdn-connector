@@ -252,8 +252,8 @@ func TestRoom(t *testing.T) {
 		t.Errorf("Room for the smallest view = %d rows, want the %d promised before Ready", rows, before)
 	}
 	v.Paused("Too many quick tunnels from your network. Retrying at 12:05.", testNow.Add(5*time.Minute))
-	if _, rows := v.Room(); rows+len(v.lines(testNow)) != 40 {
-		t.Errorf("a block of %d rows and the paused view don't fill the 40 rows of the screen", rows)
+	if _, rows := v.Room(); rows+len(v.lines(testNow))+1 != 40 {
+		t.Errorf("a block of %d rows, the paused view and the cursor's line don't fill the 40 rows of the screen", rows)
 	}
 	v.size = func() (int, int) { return 80, 10 }
 	if _, rows := v.Room(); rows != 0 {
@@ -287,8 +287,9 @@ func TestRoomHolds(t *testing.T) {
 							t.Errorf("%s: Room after Ready = %d rows, more than the %d before", name, after, before)
 						}
 						check := func(when string) {
-							if n := after + len(v.lines(testNow)); n > height {
-								t.Errorf("%s, %s: a block of %d rows and the view take %d rows", name, when, after, n)
+							// The cursor waits on a line below the view.
+							if n := after + len(v.lines(testNow)) + 1; n > height {
+								t.Errorf("%s, %s: a block of %d rows, the view and the cursor's line take %d rows", name, when, after, n)
 							}
 						}
 						check("at Ready")

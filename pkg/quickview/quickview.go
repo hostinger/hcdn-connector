@@ -230,8 +230,8 @@ func (v *View) LogWriter(w io.Writer) io.Writer {
 
 // Room is the space above the view for a block printed through LogWriter,
 // such as a QR code: the terminal's width, and the rows it can take while
-// the whole view stays on the screen below it for the rest of the run,
-// unless the terminal gets shorter. Before Ready, which grows the view,
+// it and the whole view below it stay on the screen for the rest of the
+// run, unless the terminal gets shorter. Before Ready, which grows the view,
 // rows is the most it can be once the link shows, so a caller can skip
 // asking for a block that can never fit.
 func (v *View) Room() (cols, rows int) {
@@ -246,8 +246,9 @@ func (v *View) Room() (cols, rows int) {
 			steps: v.steps, tunnel: &connector.QuickTunnel{}, reachable: true}
 	}
 	// Count the box and the status at their tallest: a wider terminal
-	// brings the full box back, and a pause adds a status row.
-	n := len(view.lines(now)) + boxRows - len(view.box()) + statusRows - len(view.status(now, 0))
+	// brings the full box back, and a pause adds a status row. The cursor
+	// waits on the line below the view, which takes a row too.
+	n := len(view.lines(now)) + boxRows - len(view.box()) + statusRows - len(view.status(now, 0)) + 1
 	return cols, max(0, rows-n)
 }
 
