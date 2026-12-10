@@ -239,3 +239,23 @@ func TestShortURLBox(t *testing.T) {
 		}
 	}
 }
+
+func TestRoom(t *testing.T) {
+	v, _ := testView(false) // 120x40
+	if cols, rows := v.Room(); cols != 120 || rows != 0 {
+		t.Errorf("Room before Ready = %d, %d; want 120, 0", cols, rows)
+	}
+	v.Ready(tunnel(true), "Linked to your Hostinger account")
+	_, rows := v.Room()
+	if rows <= 0 {
+		t.Fatalf("Room after Ready = %d rows, want some", rows)
+	}
+	v.Paused("Too many quick tunnels from your network. Retrying at 12:05.", testNow.Add(5*time.Minute))
+	if view := strings.Count(screen(v), "\n"); rows+view != 40 {
+		t.Errorf("a block of %d rows and the paused view take %d rows, want the 40 of the screen", rows, rows+view)
+	}
+	v.size = func() (int, int) { return 80, 10 }
+	if _, rows := v.Room(); rows != 0 {
+		t.Errorf("Room on a screen shorter than the view = %d rows, want 0", rows)
+	}
+}
