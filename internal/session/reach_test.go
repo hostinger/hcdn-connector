@@ -83,3 +83,47 @@ func TestWaitReachable(t *testing.T) {
 		}
 	})
 }
+
+func waitShort(t *testing.T, m *Manager, d time.Duration) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	return m.WaitShortURL(ctx)
+}
+
+func TestWaitShortURL(t *testing.T) {
+	const first, second = "https://p.example.com/AAAA1111", "https://p.example.com/BBBB2222"
+	t.Run("rides on the visible signal", func(t *testing.T) {
+		m := reachManager(t)
+		m.noteVisible("bnk", h2srv.Visible{Scope: proto.VisibleScopePop, ShortURL: first})
+		m.noteVisible("fast", h2srv.Visible{Scope: proto.VisibleScopePop, ShortURL: second})
+		if got, err := waitShort(t, m, 100*time.Millisecond); err != nil || got != first {
+			t.Fatalf("WaitShortURL %q %v", got, err)
+		}
+	})
+	t.Run("arrives after the reach", func(t *testing.T) {
+		m := reachManager(t)
+		m.noteVisible("bnk", h2srv.Visible{Scope: proto.VisibleScopeNode})
+		if _, err := waitReach(t, m, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			m.noteVisible("fast", h2srv.Visible{Scope: proto.VisibleScopePop, ShortURL: second})
+		}()
+		if got, err := waitShort(t, m, 5*time.Second); err != nil || got != second {
+			t.Fatalf("WaitShortURL %q %v", got, err)
+		}
+		// The reach stays the first signal's.
+		if r, _ := waitReach(t, m, time.Minute); r.Pop != "bnk" || r.Scope != proto.VisibleScopeNode {
+			t.Fatalf("reach %+v", r)
+		}
+	})
+	t.Run("ctx ends", func(t *testing.T) {
+		m := reachManager(t)
+		m.noteVisible("bnk", h2srv.Visible{Scope: proto.VisibleScopePop})
+		if got, err := waitShort(t, m, 100*time.Millisecond); err != context.DeadlineExceeded || got != "" {
+			t.Fatalf("WaitShortURL %q %v", got, err)
+		}
+	})
+}
