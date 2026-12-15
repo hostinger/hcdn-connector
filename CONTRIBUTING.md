@@ -39,9 +39,8 @@ module is `v0`.
 The version is in [`VERSION`](VERSION) (`MAJOR.MINOR.PATCH`, optionally
 `-PRE`). To release, change it in a pull request. After that pull request
 merges and CI passes on `main`, CI creates the tag `v<VERSION>` on the merge
-commit and runs the release workflow on that tag. If CI fails on `main`, the
-release stays pending, and the next merge that passes CI publishes it, even
-one that leaves `VERSION` alone. CI never moves or recreates a tag that
+commit and runs the release workflow on that tag. A merge that leaves
+`VERSION` alone releases nothing, and CI never moves or recreates a tag that
 already exists.
 
 CI runs `gorelease` against the last tag with the new version, so a
