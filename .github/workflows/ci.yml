@@ -33,6 +33,7 @@ jobs:
       - name: GO_VERSION matches the go.mod toolchain line
         run: |
           grep -qx "toolchain go${GO_VERSION}" go.mod || { echo "GO_VERSION ${GO_VERSION} != $(grep '^toolchain' go.mod)"; exit 1; }
+          grep -qx "toolchain go${GO_VERSION}" examples/embed/go.mod || { echo "examples/embed/go.mod toolchain differs"; exit 1; }
           grep -q "GO_VERSION: \"${GO_VERSION}\"" .github/workflows/release.yml || { echo "release.yml GO_VERSION differs"; exit 1; }
           grep -q "^FROM golang:${GO_VERSION}-" packaging/Dockerfile || { echo "packaging/Dockerfile golang tag differs"; exit 1; }
           go version | grep -q "go${GO_VERSION} "
