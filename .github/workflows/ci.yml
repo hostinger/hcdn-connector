@@ -51,11 +51,21 @@ jobs:
         run: go run github.com/google/go-licenses/v2@${GO_LICENSES_VERSION} check ./... --allowed_licenses=Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT
 
   test:
+    # The ruleset on main matches check names, so they keep the os name when a runner label changes.
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [github-public-c2-m8, macos-latest, github-windows-c4-m16, github-windows-11-arm-c8-m32]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: ubuntu-latest
+            runner: github-public-c2-m8
+          - os: macos-latest
+            runner: macos-latest
+          - os: windows-latest
+            runner: github-windows-c4-m16
+          - os: windows-11-arm
+            runner: github-windows-11-arm-c8-m32
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,12 +78,12 @@ jobs:
         run: go vet ./...
       - name: go test -race
         # -race needs cgo; the hosted runners have a C compiler.
-        if: matrix.os != 'github-windows-11-arm-c8-m32'
+        if: matrix.os != 'windows-11-arm'
         env:
           CGO_ENABLED: "1"
         run: go test -race -count=1 ./...
       - name: go test (windows/arm64 has no race detector)
-        if: matrix.os == 'github-windows-11-arm-c8-m32'
+        if: matrix.os == 'windows-11-arm'
         run: go test -count=1 ./...
       - name: h2srv with the http2legacy tag (a consumer can set it)
         if: runner.os == 'Linux'
