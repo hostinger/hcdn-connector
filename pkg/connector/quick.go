@@ -120,8 +120,9 @@ type QuickOptions struct {
 	// (ErrLifetimeRefused).
 	Lifetime time.Duration
 	// KeyType is the certificate's key algorithm: "" means creds.KeyP256.
-	// An edge that does not accept creds.KeyMLDSA65 refuses the run
-	// (ErrQuickRefused); RunQuick does not retry with another key.
+	// RunQuick never falls back to another key: it returns ErrQuickRefused
+	// when the edge that answers whoami does not accept creds.KeyMLDSA65,
+	// and only retries a PoP that refuses it later.
 	KeyType creds.KeyType
 	// Version goes into hcdn-connector-version of every hello and the
 	// User-Agent hcdn-connector/<Version>; "": the module version.
@@ -445,9 +446,9 @@ func quickStore(c *creds.Credentials, log *slog.Logger) (*creds.Store, error) {
 
 // acceptsDefaultLifetime asks whether the edge that refused a long-lived
 // quick certificate accepts one of the default lifetime: a whoami with fresh
-// default credentials with a key of the same type. tunneld refuses an over-long window in the TLS
-// handshake, with the same alert as any other refused leaf, so only this
-// second try tells the lifetime apart.
+// credentials of that lifetime and the same key type. tunneld refuses an
+// over-long window in the TLS handshake, with the same alert as any other
+// refused leaf, so only this second try tells the lifetime apart.
 func acceptsDefaultLifetime(ctx context.Context, bootstrap []string, keyType creds.KeyType, wopts WhoamiOptions, log *slog.Logger) bool {
 	c, err := creds.NewQuickKey(bootstrap, time.Now(), creds.DefaultQuickLifetime, keyType)
 	if err != nil {
