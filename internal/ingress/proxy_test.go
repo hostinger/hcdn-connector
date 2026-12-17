@@ -339,6 +339,64 @@ func TestWSTargetKeepsPathByteExact(t *testing.T) {
 	}
 }
 
+func TestPrefixedServiceRefusesDotDotSegments(t *testing.T) {
+	var seen []string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.RequestURI)
+	}))
+	defer svc.Close()
+	h := handlerFor(t, svc.URL+"/app", config.OriginRequest{})
+	for _, p := range []string{
+		"/../admin",
+		"/x/../../admin",
+		"/%2e%2e/admin",
+		"/.%2E/admin",
+		"/..%2fadmin",
+		"/..%5Cadmin",
+		`/..\admin`,
+		"/..;/admin",
+		"/x/..",
+	} {
+		if rec := do(h, "GET", p, nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", p, rec.Code)
+		}
+	}
+	if len(seen) != 0 {
+		t.Fatalf("service saw %q", seen)
+	}
+	for _, p := range []string{"/a%2Fb/c..d/...?q=../x", "/.well-known/x", "/./x"} {
+		if rec := do(h, "GET", p, nil); rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d, want 200", p, rec.Code)
+		}
+	}
+	want := []string{"/app/a%2Fb/c..d/...?q=../x", "/app/.well-known/x", "/app/./x"}
+	if strings.Join(seen, " ") != strings.Join(want, " ") {
+		t.Fatalf("service saw %q, want %q", seen, want)
+	}
+
+	root := handlerFor(t, svc.URL, config.OriginRequest{})
+	if rec := do(root, "GET", "/a/../b", nil); rec.Code != http.StatusOK {
+		t.Fatalf("a service without a prefix gets the path as sent: %d", rec.Code)
+	}
+}
+
+func TestWSTargetRefusesDotDotSegmentsUnderPrefix(t *testing.T) {
+	prefixed, _ := url.Parse("http://10.0.0.1:8080/app")
+	root, _ := url.Parse("http://10.0.0.1:8080")
+	for _, p := range []string{"/../admin", "/%2e%2e/admin", "/..%2Fadmin", "/..;/admin"} {
+		if _, err := wsTarget(prefixed, p); err == nil {
+			t.Errorf("%s under /app must be refused", p)
+		}
+		if _, err := wsTarget(root, p); err != nil {
+			t.Errorf("%s without a prefix: %v", p, err)
+		}
+	}
+	target, err := wsTarget(prefixed, "/ws?next=../x")
+	if err != nil || target.RequestURI() != "/app/ws?next=../x" {
+		t.Fatalf("query may carry dots: %v %v", target, err)
+	}
+}
+
 type timeoutErr struct{}
 
 func (timeoutErr) Error() string   { return "timeout" }
