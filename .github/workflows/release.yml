@@ -141,13 +141,22 @@ jobs:
       - name: install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: sign artifacts (keyless)
-        # Produces a Sigstore bundle (signature + certificate + tlog entry) per artifact; verification:
-        #   cosign verify-blob --bundle <f>.sigstore.json \
-        #     --certificate-identity-regexp '^https://github\.com/hostinger/hcdn-connector/\.github/workflows/release\.yml@refs/tags/v' \
-        #     --certificate-oidc-issuer https://token.actions.githubusercontent.com <f>
+        # Produces a Sigstore bundle (signature + certificate + tlog entry) per artifact.
         run: |
           for f in dist/*; do
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+      - name: verify signatures
+        # The identity is spelled out, not read from the run: after a repo or workflow rename a
+        # run-derived one would still match, while the command in docs/standalone.md fails for users.
+        run: |
+          for f in dist/*; do
+            [[ "$f" == *.sigstore.json ]] && continue
+            echo "$f"
+            cosign verify-blob --bundle "$f.sigstore.json" \
+              --certificate-identity "https://github.com/hostinger/hcdn-connector/.github/workflows/release.yml@${GITHUB_REF}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "$f"
           done
       - name: GitHub release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
