@@ -19,6 +19,7 @@ import (
 	"github.com/hostinger/hcdn-connector/internal/testedge"
 	"github.com/hostinger/hcdn-connector/internal/testpki"
 	"github.com/hostinger/hcdn-connector/pkg/connector"
+	"github.com/hostinger/hcdn-connector/pkg/creds"
 )
 
 // syncBuffer: runQuick writes from its goroutine while the test reads.
@@ -160,6 +161,7 @@ func TestQuickFlags(t *testing.T) {
 		{"--bootstrap", "a,", "--url", "http://a"},
 		{"--url", "http://a", "extra"},
 		{"--log-level", "verbose", "--url", "http://a"},
+		{"--key-type", "rsa", "--url", "http://a"},
 	} {
 		if _, ok := parseQuickFlags(args, io.Discard); ok {
 			t.Errorf("%v must be a usage error", args)
@@ -167,7 +169,7 @@ func TestQuickFlags(t *testing.T) {
 	}
 	f, ok := parseQuickFlags([]string{"--url", "http://localhost:8080"}, io.Discard)
 	if !ok || len(f.ports) != 1 || f.ports[0] != 7844 || f.bootstrap != quickBootstrap ||
-		strings.Join(f.bootstrapAddrs, ",") != quickBootstrap {
+		strings.Join(f.bootstrapAddrs, ",") != quickBootstrap || f.keyType != string(creds.KeyP256) {
 		t.Fatalf("defaults: %+v", f)
 	}
 	if want := strings.Join(connector.DefaultQuickBootstrap(), ","); quickBootstrap != want {

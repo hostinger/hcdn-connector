@@ -1,8 +1,10 @@
 package creds
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -32,6 +34,45 @@ const (
 	QuickLifetime = DefaultQuickLifetime
 	quickBackdate = 5 * time.Minute
 )
+
+// KeyType is the key algorithm of a quick leaf.
+type KeyType string
+
+const (
+	// KeyP256 is ECDSA P-256, which every edge accepts. The default.
+	KeyP256 KeyType = "p256"
+	// KeyMLDSA65 is ML-DSA-65 (FIPS 204), a post-quantum signature. An older
+	// edge refuses it in the TLS handshake.
+	KeyMLDSA65 KeyType = "ml-dsa-65"
+)
+
+// generate returns a new key and its PEM. P-256 keeps the SEC 1 form that
+// earlier versions wrote; ML-DSA has only PKCS #8.
+func (k KeyType) generate() (crypto.Signer, []byte, error) {
+	switch k {
+	case KeyP256, "":
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return nil, nil, err
+		}
+		der, err := x509.MarshalECPrivateKey(key)
+		if err != nil {
+			return nil, nil, err
+		}
+		return key, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), nil
+	case KeyMLDSA65:
+		key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+		if err != nil {
+			return nil, nil, err
+		}
+		der, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return nil, nil, err
+		}
+		return key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
+	}
+	return nil, nil, fmt.Errorf("quick key type %q: want %s or %s", string(k), KeyP256, KeyMLDSA65)
+}
 
 // QuickID derives the quick tunnel id: the first 16 bytes of
 // SHA-256(SPKI DER ‖ uint64_be(NotBefore unix seconds)) with the UUIDv8
@@ -83,15 +124,20 @@ func NewQuick(bootstrap []string, now time.Time) (*Credentials, error) {
 // NotBefore is 5 minutes before now (clock skew), so the leaf is valid for
 // lifetime minus 5 minutes from now.
 func NewQuickLifetime(bootstrap []string, now time.Time, lifetime time.Duration) (*Credentials, error) {
+	return NewQuickKey(bootstrap, now, lifetime, KeyP256)
+}
+
+// NewQuickKey is NewQuickLifetime with a key of type keyType; "" is KeyP256.
+func NewQuickKey(bootstrap []string, now time.Time, lifetime time.Duration, keyType KeyType) (*Credentials, error) {
 	lifetime = lifetime.Truncate(time.Second)
 	if lifetime < MinQuickLifetime || lifetime > MaxQuickLifetime {
 		return nil, fmt.Errorf("quick lifetime %s: want %s to %s", lifetime, MinQuickLifetime, MaxQuickLifetime)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, keyPEM, err := keyType.generate()
 	if err != nil {
 		return nil, err
 	}
-	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	spki, err := x509.MarshalPKIXPublicKey(key.Public())
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +156,7 @@ func NewQuickLifetime(bootstrap []string, now time.Time, lifetime time.Duration)
 		URIs:                  []*url.URL{{Scheme: strings.TrimSuffix(SANScheme, ":"), Opaque: id}},
 		BasicConstraintsValid: true,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	if err != nil {
 		return nil, err
 	}
@@ -121,12 +167,8 @@ func NewQuickLifetime(bootstrap []string, now time.Time, lifetime time.Duration)
 	if QuickID(leaf.RawSubjectPublicKeyInfo, leaf.NotBefore) != id {
 		return nil, errors.New("quick certificate: id does not match the encoded key and NotBefore")
 	}
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		return nil, err
-	}
 	return FromPEM(id,
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
-		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
+		keyPEM,
 		bootstrap)
 }

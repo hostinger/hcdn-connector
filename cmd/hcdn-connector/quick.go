@@ -16,6 +16,7 @@ import (
 	"github.com/hostinger/hcdn-connector/internal/termsafe"
 	"github.com/hostinger/hcdn-connector/pkg/config"
 	"github.com/hostinger/hcdn-connector/pkg/connector"
+	"github.com/hostinger/hcdn-connector/pkg/creds"
 	"github.com/hostinger/hcdn-connector/pkg/localguard"
 	"github.com/hostinger/hcdn-connector/pkg/quickview"
 )
@@ -37,6 +38,7 @@ const quickSignIn = "hcdn-connector: this edge serves quick tunnels only for a H
 type quickFlags struct {
 	url, hostHeader, logLevel   string
 	bootstrap, serverCA, portsS string
+	keyType                     string
 	bootstrapAddrs              []string
 	ports                       []int
 }
@@ -52,6 +54,7 @@ func parseQuickFlags(args []string, stderr io.Writer) (*quickFlags, bool) {
 	fs.StringVar(&f.bootstrap, "bootstrap", quickBootstrap, "")
 	fs.StringVar(&f.serverCA, "server-ca-file", "", "")
 	fs.StringVar(&f.portsS, "ports", strconv.Itoa(proto.PortDirect), "")
+	fs.StringVar(&f.keyType, "key-type", string(creds.KeyP256), "")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, "Usage: hcdn-connector quick --url http://localhost:8080 [--host-header localhost] [--log-level warn]\n")
 	}
@@ -67,6 +70,12 @@ func parseQuickFlags(args []string, stderr io.Writer) (*quickFlags, bool) {
 	case "debug", "info", "warn", "error":
 	default:
 		fmt.Fprintf(stderr, "--log-level: %q is not debug, info, warn or error\n", f.logLevel)
+		return nil, false
+	}
+	switch creds.KeyType(f.keyType) {
+	case creds.KeyP256, creds.KeyMLDSA65:
+	default:
+		fmt.Fprintf(stderr, "--key-type: %q is not %s or %s\n", f.keyType, creds.KeyP256, creds.KeyMLDSA65)
 		return nil, false
 	}
 	for _, p := range strings.Split(f.portsS, ",") {
@@ -127,6 +136,7 @@ func runQuick(ctx context.Context, f *quickFlags, owner connector.OwnerTicketFun
 	}
 	expired, err := connector.RunQuick(ctx, connector.QuickOptions{
 		URL: f.url, HostHeader: f.hostHeader, Bootstrap: f.bootstrapAddrs, Ports: f.ports, ServerCAFile: f.serverCA,
+		KeyType: creds.KeyType(f.keyType),
 		Version: version, Logger: logging.New(logOut, config.Log{Format: "text", Level: f.logLevel}, nil), Owner: owner,
 		OnReady: func(q connector.QuickTunnel) {
 			ready = true
