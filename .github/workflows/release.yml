@@ -1,10 +1,7 @@
-# Release skeleton: Linux deb/rpm/tar.gz, macOS tar.gz and Windows zip for
-# amd64 and arm64, SBOM (syft), keyless cosign signatures, GitHub release.
-# Not yet enabled end to end:
-#   - cosign keyless needs `id-token: write` (below) and the repo's OIDC trust;
-#     a key-based flow instead needs secrets COSIGN_PRIVATE_KEY / COSIGN_PASSWORD.
-#   - the container image push needs a registry secret (REGISTRY_TOKEN) and the
-#     image name agreed with the CDN team.
+# Linux deb/rpm/tar.gz, macOS tar.gz and Windows zip for amd64 and arm64, SBOM (syft),
+# keyless cosign signatures verified before publishing, GitHub release.
+# Not yet enabled: the container image push needs a registry secret (REGISTRY_TOKEN) and the
+# image name agreed with the CDN team.
 # Actions are pinned by commit SHA: this workflow can write releases and sign as the repo.
 # Third-party build tools run in the read-only `build` job; only `release` holds write + OIDC.
 # Runs for a v* tag: pushed by hand, or created by ci.yml's release-tag job, which
