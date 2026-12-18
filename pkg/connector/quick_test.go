@@ -619,6 +619,32 @@ func TestRunQuickLifetimeRefused(t *testing.T) {
 	}
 }
 
+func TestRunQuickMLDSA(t *testing.T) {
+	r := startRunQuick(t, "", QuickOptions{KeyType: creds.KeyMLDSA65})
+	if q := r.waitReady(t); !q.Reachable || q.Hostname == "" {
+		t.Fatalf("ready %+v", q)
+	}
+	r.cancel()
+	if got := r.wait(t); got.expired || got.err != nil {
+		t.Fatalf("cancel: %+v", got)
+	}
+}
+
+// An edge without ML-DSA support refuses the key, and a lifetime over the
+// default does not get the blame.
+func TestRunQuickMLDSARefused(t *testing.T) {
+	ca := testpki.NewCA(t)
+	edge := testedge.New(t, ca, "bnk", false)
+	edge.SetQuickZone(quickZone)
+	edge.QuickP256Only = true
+	for _, d := range []time.Duration{0, 48 * time.Hour} {
+		_, err := RunQuick(context.Background(), quickOpts(t, ca, edge.Port(), QuickOptions{KeyType: creds.KeyMLDSA65, Lifetime: d}))
+		if !errors.Is(err, ErrQuickRefused) {
+			t.Errorf("lifetime %s: %v, want ErrQuickRefused", d, err)
+		}
+	}
+}
+
 func TestRunQuickLifetimeOutOfRange(t *testing.T) {
 	for _, d := range []time.Duration{500 * time.Millisecond, time.Minute, creds.MaxQuickLifetime + time.Second, -time.Hour} {
 		_, err := RunQuick(context.Background(), QuickOptions{URL: "http://127.0.0.1:1", Lifetime: d, Bootstrap: []string{"127.0.0.1"}})

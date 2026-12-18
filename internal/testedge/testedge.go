@@ -8,6 +8,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -76,6 +78,9 @@ type Edge struct {
 	// QuickMaxLifetime: refuse a quick leaf whose NotAfter - NotBefore is
 	// longer, as tunneld's quick.max_lifetime_secs does (0: no limit).
 	QuickMaxLifetime time.Duration
+	// QuickP256Only: refuse a quick leaf without a P-256 key in the
+	// handshake, as an edge without ML-DSA support does.
+	QuickP256Only bool
 
 	t         testing.TB
 	ln        net.Listener
@@ -230,6 +235,9 @@ func (e *Edge) verifyQuickOrCA(raw [][]byte, _ [][]*x509.Certificate) error {
 		}
 		if e.QuickMaxLifetime > 0 && leaf.NotAfter.Sub(leaf.NotBefore) > e.QuickMaxLifetime {
 			return errors.New("quick leaf: lifetime over the maximum")
+		}
+		if pub, ok := leaf.PublicKey.(*ecdsa.PublicKey); e.QuickP256Only && (!ok || pub.Curve != elliptic.P256()) {
+			return errors.New("quick leaf: not a P-256 key")
 		}
 		return nil
 	}

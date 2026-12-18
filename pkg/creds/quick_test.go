@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
@@ -180,5 +181,33 @@ func TestNewQuickLifetime(t *testing.T) {
 		if _, err := NewQuickLifetime([]string{"tunnel.example"}, now, d); err == nil {
 			t.Errorf("%s: no error", d)
 		}
+	}
+}
+
+func TestNewQuickKey(t *testing.T) {
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	c, err := NewQuickKey([]string{"tunnel.example"}, now, DefaultQuickLifetime, KeyMLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub, ok := c.Leaf.PublicKey.(*mldsa.PublicKey); !ok || pub.Parameters() != mldsa.MLDSA65() {
+		t.Fatalf("want ML-DSA-65, got %T", c.Leaf.PublicKey)
+	}
+	if !IsQuickID(c.TunnelID) || QuickID(c.Leaf.RawSubjectPublicKeyInfo, c.Leaf.NotBefore) != c.TunnelID {
+		t.Fatalf("id %s does not match the leaf", c.TunnelID)
+	}
+	if err := c.Leaf.CheckSignature(c.Leaf.SignatureAlgorithm, c.Leaf.RawTBSCertificate, c.Leaf.Signature); err != nil {
+		t.Fatalf("self-signature: %v", err)
+	}
+
+	c, err = NewQuickKey([]string{"tunnel.example"}, now, DefaultQuickLifetime, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Leaf.PublicKey.(*ecdsa.PublicKey); !ok {
+		t.Fatalf("the default key is %T, want ECDSA", c.Leaf.PublicKey)
+	}
+	if _, err := NewQuickKey([]string{"tunnel.example"}, now, DefaultQuickLifetime, "rsa"); err == nil {
+		t.Fatal("unknown key type: no error")
 	}
 }
