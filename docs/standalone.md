@@ -347,6 +347,10 @@ without `hostname`) is required, must be last, and must be an
 
 A `service` is `http://host:port`, `https://host:port` or
 `http_status:<code>` (200..599; answers that status with an empty body).
+A URL with a path (`http://127.0.0.1:8080/app`) puts that path in front of
+every request path. A request whose path has a `..` segment (also written
+`%2e%2e`, or with `%2f`, `%5c` or `\` as separator) is then refused with
+`400`, so a request cannot reach the service outside that path.
 
 Durations need a unit (`5s`, `45s`, `30m`); yaml rejects bare integers.
 Floors: `connect_timeout` >= 100 ms, `response_header_timeout` >= 1 s,
