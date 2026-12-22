@@ -199,6 +199,7 @@ func hasPrefixFold(s, prefix string) bool {
 
 func (s *Service) modifyResponse(res *http.Response) error {
 	StripControlHeaders(res.Header)
+	disableEventStreamBuffering(res.Header)
 	var rt time.Duration
 	if start, ok := res.Request.Context().Value(startKey).(time.Time); ok {
 		rt = time.Since(start)
@@ -206,6 +207,19 @@ func (s *Service) modifyResponse(res *http.Response) error {
 	res.Header.Set(proto.HdrConnectorRT, strconv.FormatInt(rt.Milliseconds(), 10))
 	s.observe("ok", rt)
 	return nil
+}
+
+// disableEventStreamBuffering asks the edge to send server-sent events as they
+// arrive. Only event streams get the header, because it also stops the edge from
+// caching the response. A value the service set wins.
+func disableEventStreamBuffering(h http.Header) {
+	mediaType, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	if !strings.EqualFold(strings.TrimSpace(mediaType), "text/event-stream") {
+		return
+	}
+	if _, ok := h["X-Accel-Buffering"]; !ok {
+		h.Set("X-Accel-Buffering", "no")
+	}
 }
 
 func (s *Service) errorHandler(w http.ResponseWriter, r *http.Request, err error) {

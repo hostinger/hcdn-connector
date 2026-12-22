@@ -161,6 +161,9 @@ hcdn-app-meta: <text>         # optional
 - The connector removes `hcdn-*` headers from the service response and
   adds `hcdn-connector-rt: <ms>` (time to first byte from the service).
   The edge records and removes it.
+- The connector adds `X-Accel-Buffering: no` to a `text/event-stream`
+  response, so the edge sends each event as it arrives. A value set by the
+  service is kept.
 - Bodies stream in both directions.
 
 Errors: `502`, an empty body and `hcdn-error`:
