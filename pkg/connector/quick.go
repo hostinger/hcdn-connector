@@ -119,6 +119,11 @@ type QuickOptions struct {
 	// tunnel runs until 1 min before NotAfter. An edge may allow less
 	// (ErrLifetimeRefused).
 	Lifetime time.Duration
+	// KeyType is the certificate's key algorithm: "" means creds.KeyP256.
+	// RunQuick never falls back to another key: it returns ErrQuickRefused
+	// when the edge that answers whoami does not accept creds.KeyMLDSA65,
+	// and only retries a PoP that refuses it later.
+	KeyType creds.KeyType
 	// Version goes into hcdn-connector-version of every hello and the
 	// User-Agent hcdn-connector/<Version>; "": the module version.
 	Version string
@@ -244,7 +249,7 @@ func RunQuick(ctx context.Context, o QuickOptions) (expired bool, err error) {
 		return false, fmt.Errorf("connector: QuickOptions.Lifetime %s: want %s to %s",
 			lifetime, creds.MinQuickLifetime, creds.MaxQuickLifetime)
 	}
-	c, err := creds.NewQuickLifetime(bootstrap, time.Now(), lifetime)
+	c, err := creds.NewQuickKey(bootstrap, time.Now(), lifetime, o.KeyType)
 	if err != nil {
 		return false, err
 	}
@@ -262,7 +267,7 @@ func RunQuick(ctx context.Context, o QuickOptions) (expired bool, err error) {
 		return false, nil
 	case err != nil && isDialFailure(err):
 		return false, &QuickError{Kind: ErrEdgeUnreachable, Err: err}
-	case err != nil && lifetime > creds.DefaultQuickLifetime && acceptsDefaultLifetime(wctx, bootstrap, wopts, log):
+	case err != nil && lifetime > creds.DefaultQuickLifetime && acceptsDefaultLifetime(wctx, bootstrap, o.KeyType, wopts, log):
 		return false, &QuickError{Kind: ErrLifetimeRefused, Err: err}
 	case err != nil:
 		return false, &QuickError{Kind: ErrQuickRefused, Err: err}
@@ -441,11 +446,11 @@ func quickStore(c *creds.Credentials, log *slog.Logger) (*creds.Store, error) {
 
 // acceptsDefaultLifetime asks whether the edge that refused a long-lived
 // quick certificate accepts one of the default lifetime: a whoami with fresh
-// default credentials. tunneld refuses an over-long window in the TLS
-// handshake, with the same alert as any other refused leaf, so only this
-// second try tells the lifetime apart.
-func acceptsDefaultLifetime(ctx context.Context, bootstrap []string, wopts WhoamiOptions, log *slog.Logger) bool {
-	c, err := creds.NewQuick(bootstrap, time.Now())
+// credentials of that lifetime and the same key type. tunneld refuses an
+// over-long window in the TLS handshake, with the same alert as any other
+// refused leaf, so only this second try tells the lifetime apart.
+func acceptsDefaultLifetime(ctx context.Context, bootstrap []string, keyType creds.KeyType, wopts WhoamiOptions, log *slog.Logger) bool {
+	c, err := creds.NewQuickKey(bootstrap, time.Now(), creds.DefaultQuickLifetime, keyType)
 	if err != nil {
 		return false
 	}

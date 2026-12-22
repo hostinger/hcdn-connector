@@ -257,7 +257,7 @@ never takes the CA chain path, and a named id never takes the quick path.
 
 | Item | Rule |
 |------|------|
-| Key | ECDSA P-256 only |
+| Key | ECDSA P-256, or ML-DSA-65 (FIPS 204). An edge without ML-DSA-65 support refuses that leaf in the handshake, even though its CertificateRequest may list the ML-DSA schemes, so the connector uses P-256 unless the caller asks for ML-DSA-65 (`QuickOptions.KeyType`) |
 | `NotBefore` | Whole seconds, UTC. The connector sets `now − 5 min` (clock skew) |
 | `NotAfter` | `NotBefore` + the lifetime: 24 h by default, 1 h to 7 d when the caller asks (`QuickOptions.Lifetime`). tunneld refuses a window longer than its `quick.max_lifetime_secs` in the handshake, with the alert of any refused leaf; `RunQuick` then tries a whoami with a 24 h leaf, and reports `ErrLifetimeRefused` when that one passes |
 | Id | `h = SHA-256(SPKI DER ‖ uint64_be(NotBefore unix seconds))`; `id = h[0:16]`; `id[6] = (id[6] & 0x0f) \| 0x80`; `id[8] = (id[8] & 0x3f) \| 0x80`; lowercase canonical UUID |
