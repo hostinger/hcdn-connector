@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +158,39 @@ func TestHeaderHygieneAndHostOverride(t *testing.T) {
 	}
 	if seen.Get("X-Forwarded-Proto") != "https" || seen.Get("X-Real-Ip") != "198.51.100.7" || seen.Get(proto.HdrTunnelID) != tid {
 		t.Fatalf("forwarding headers: %v", seen)
+	}
+}
+
+func TestEventStreamDisablesEdgeBuffering(t *testing.T) {
+	cases := []struct {
+		name   string
+		header map[string]string
+		want   []string
+	}{
+		{"event stream", map[string]string{"Content-Type": "text/event-stream"}, []string{"no"}},
+		{"charset and mixed case", map[string]string{"Content-Type": "Text/Event-Stream ; charset=UTF-8"}, []string{"no"}},
+		{"service value wins", map[string]string{"Content-Type": "text/event-stream", "X-Accel-Buffering": "yes"}, []string{"yes"}},
+		{"chunked html", map[string]string{"Content-Type": "text/html"}, nil},
+		{"sized response", map[string]string{"Content-Type": "text/plain", "Content-Length": "4"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range c.header {
+					w.Header().Set(k, v)
+				}
+				io.WriteString(w, "body")
+				w.(http.Flusher).Flush() // without a Content-Length: chunked
+			}))
+			defer svc.Close()
+			rec := do(handlerFor(t, svc.URL, config.OriginRequest{}), "GET", "/", nil)
+			if got := rec.Header().Values("X-Accel-Buffering"); !slices.Equal(got, c.want) {
+				t.Errorf("X-Accel-Buffering = %q, want %q", got, c.want)
+			}
+			if rec.Code != http.StatusOK || rec.Body.String() != "body" {
+				t.Errorf("got %d %q", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

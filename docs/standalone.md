@@ -376,6 +376,9 @@ and `keepalive_connections: 0` disables keep-alive to the service.
 - `hcdn-*` headers are removed from the service response.
   `hcdn-connector-rt: <ms>` (time to first byte from the service) is added;
   the edge records and removes it.
+- `X-Accel-Buffering: no` is added to a `text/event-stream` response, so the
+  edge sends each event as it arrives. A value set by the service is kept: set
+  `X-Accel-Buffering: yes` to let the edge buffer the events.
 - Bodies stream in both directions. Nothing is buffered to disk.
 - Every dial to a service (HTTP and WebSocket) goes through the local port
   guard (`pkg/localguard`): a sensitive port (`localguard.BlockedPorts`) on
